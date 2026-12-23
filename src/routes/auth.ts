@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { Router, type Request, type Response } from "express";
+import { OAuth2Client } from "google-auth-library";
 import { z } from "zod";
 import {
   clearAuthCookie,
@@ -21,6 +22,13 @@ const loginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address"),
   password: z.string().min(1, "Password is required"),
 });
+
+const googleSchema = z.object({
+  idToken: z.string().min(1, "Google ID token is required"),
+  role: z.enum(["PLAYER", "OWNER"]).optional().default("PLAYER"),
+});
+
+const googleClient = new OAuth2Client();
 
 export const authRouter = Router();
 
@@ -83,6 +91,77 @@ authRouter.post("/login", async (req: Request, res: Response) => {
       .status(403)
       .json({ message: "Your account has been blocked by an administrator." });
     return;
+  }
+
+  const token = signAuthToken(user.id);
+  setAuthCookie(res, token);
+  res.json({ user });
+});
+
+authRouter.post("/google", async (req: Request, res: Response) => {
+  const parsed = googleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      message: parsed.error.issues[0]?.message ?? "Invalid input",
+    });
+    return;
+  }
+
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId) {
+    res.status(503).json({ message: "Google login is not configured." });
+    return;
+  }
+
+  let payload;
+  try {
+    const ticket = await googleClient.verifyIdToken({
+      idToken: parsed.data.idToken,
+      audience: clientId,
+    });
+    payload = ticket.getPayload();
+  } catch {
+    res.status(401).json({ message: "Invalid Google token." });
+    return;
+  }
+
+  if (!payload?.sub || !payload.email || !payload.email_verified) {
+    res.status(401).json({ message: "Google account email is not verified." });
+    return;
+  }
+
+  const email = payload.email.toLowerCase();
+  let user = await User.findOne({
+    $or: [{ googleId: payload.sub }, { email }],
+  });
+
+  if (user) {
+    if (user.isBlocked) {
+      res
+        .status(403)
+        .json({ message: "Your account has been blocked by an administrator." });
+      return;
+    }
+    let changed = false;
+    if (!user.googleId) {
+      user.googleId = payload.sub;
+      changed = true;
+    }
+    if (!user.avatarUrl && payload.picture) {
+      user.avatarUrl = payload.picture;
+      changed = true;
+    }
+    if (changed) {
+      await user.save();
+    }
+  } else {
+    user = await User.create({
+      name: payload.name?.trim() || email.split("@")[0],
+      email,
+      googleId: payload.sub,
+      avatarUrl: payload.picture ?? null,
+      role: parsed.data.role,
+    });
   }
 
   const token = signAuthToken(user.id);
