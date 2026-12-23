@@ -6,6 +6,8 @@ import express, {
   type Response,
 } from "express";
 import { authRouter } from "./routes/auth";
+import { ownerRouter } from "./routes/owner";
+import { turfsRouter } from "./routes/turfs";
 
 export const app = express();
 
@@ -24,6 +26,8 @@ app.get("/api/health", (_req: Request, res: Response) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/turfs", turfsRouter);
+app.use("/api/owner", ownerRouter);
 
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ message: "Route not found" });
