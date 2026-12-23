@@ -5,6 +5,7 @@ import express, {
   type Request,
   type Response,
 } from "express";
+import { authRouter } from "./routes/auth";
 
 export const app = express();
 
@@ -21,6 +22,8 @@ app.use(cookieParser());
 app.get("/api/health", (_req: Request, res: Response) => {
   res.json({ ok: true, service: "turf-server" });
 });
+
+app.use("/api/auth", authRouter);
 
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ message: "Route not found" });
