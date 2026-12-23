@@ -6,6 +6,7 @@ import { Booking, Payment, Review, Turf, User } from "./models";
 
 async function seed() {
   await connectDB();
+  await User.syncIndexes();
 
   const shouldReset = process.argv.includes("--reset");
   if (shouldReset) {

@@ -28,7 +28,7 @@ const userSchema = new Schema<IUser>(
     },
     phone: { type: String, default: "", trim: true },
     passwordHash: { type: String, default: null },
-    googleId: { type: String, default: null, unique: true, sparse: true },
+    googleId: { type: String },
     role: { type: String, enum: ROLES, default: "PLAYER" },
     isBlocked: { type: Boolean, default: false },
     avatarUrl: { type: String, default: null },
@@ -44,6 +44,14 @@ const userSchema = new Schema<IUser>(
         return ret;
       },
     },
+  }
+);
+
+userSchema.index(
+  { googleId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { googleId: { $type: "string" } },
   }
 );
 
