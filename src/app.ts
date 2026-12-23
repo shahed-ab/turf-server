@@ -5,11 +5,13 @@ import express, {
   type Request,
   type Response,
 } from "express";
+import { adminRouter } from "./routes/admin";
 import { authRouter } from "./routes/auth";
 import { bookingsRouter } from "./routes/bookings";
 import { ownerRouter } from "./routes/owner";
 import { paymentsRouter } from "./routes/payments";
 import { reviewsRouter } from "./routes/reviews";
+import { statsRouter } from "./routes/stats";
 import { turfsRouter } from "./routes/turfs";
 
 export const app = express();
@@ -34,6 +36,8 @@ app.use("/api/owner", ownerRouter);
 app.use("/api/bookings", bookingsRouter);
 app.use("/api/payments", paymentsRouter);
 app.use("/api/reviews", reviewsRouter);
+app.use("/api/stats", statsRouter);
+app.use("/api/admin", adminRouter);
 
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ message: "Route not found" });
