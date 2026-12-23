@@ -1,8 +1,10 @@
 import { Router, type Request, type Response } from "express";
 import mongoose, { type FilterQuery, type SortOrder } from "mongoose";
 import { z } from "zod";
+import { formatSlotLabel, isPastSlot } from "../lib/time";
 import { requireAuth, requireRole } from "../middleware/auth";
-import { SPORT_TYPES, Turf, type ITurf } from "../models";
+import { Booking, SPORT_TYPES, Turf, type ITurf } from "../models";
+import { expirePendingBookings } from "./bookings";
 
 const createTurfSchema = z
   .object({
@@ -166,6 +168,51 @@ turfsRouter.get("/:id", async (req: Request, res: Response) => {
   }
 
   res.json({ turf: serializeTurf(turf) });
+});
+
+turfsRouter.get("/:id/slots", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const date = typeof req.query.date === "string" ? req.query.date : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    res.status(400).json({ message: "Query date must be YYYY-MM-DD" });
+    return;
+  }
+  if (!mongoose.isValidObjectId(id)) {
+    res.status(404).json({ message: "Turf not found" });
+    return;
+  }
+
+  const turf = await Turf.findOne({ _id: id, isActive: true });
+  if (!turf) {
+    res.status(404).json({ message: "Turf not found" });
+    return;
+  }
+
+  await expirePendingBookings();
+
+  const activeBookings = await Booking.find({
+    turfId: turf._id,
+    date,
+    status: { $ne: "CANCELLED" },
+  }).select("startHour");
+  const takenHours = new Set(activeBookings.map((b) => b.startHour));
+
+  const slots = [];
+  for (let hour = turf.openHour; hour < turf.closeHour; hour += 1) {
+    const availability = isPastSlot(date, hour)
+      ? "PAST"
+      : takenHours.has(hour)
+        ? "BOOKED"
+        : "AVAILABLE";
+    slots.push({
+      hour,
+      label: formatSlotLabel(hour),
+      availability,
+      price: turf.pricePerHour,
+    });
+  }
+
+  res.json({ items: slots });
 });
 
 turfsRouter.post(
