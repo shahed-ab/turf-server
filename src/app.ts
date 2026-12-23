@@ -8,6 +8,7 @@ import express, {
 import { authRouter } from "./routes/auth";
 import { bookingsRouter } from "./routes/bookings";
 import { ownerRouter } from "./routes/owner";
+import { paymentsRouter } from "./routes/payments";
 import { turfsRouter } from "./routes/turfs";
 
 export const app = express();
@@ -30,6 +31,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/turfs", turfsRouter);
 app.use("/api/owner", ownerRouter);
 app.use("/api/bookings", bookingsRouter);
+app.use("/api/payments", paymentsRouter);
 
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ message: "Route not found" });

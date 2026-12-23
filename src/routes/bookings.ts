@@ -281,3 +281,120 @@ bookingsRouter.delete(
     res.json({ message: "Booking deleted" });
   }
 );
+
+bookingsRouter.post(
+  "/:id/pay",
+  requireAuth,
+  requireRole("PLAYER"),
+  async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    if (!mongoose.isValidObjectId(id)) {
+      res.status(404).json({ message: "Booking not found" });
+      return;
+    }
+
+    await expirePendingBookings();
+
+    const booking = await Booking.findById(id);
+    if (!booking) {
+      res.status(404).json({ message: "Booking not found" });
+      return;
+    }
+    if (booking.playerId.toString() !== req.user!.id) {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+    if (
+      booking.status !== "PENDING" ||
+      (booking.expiresAt && booking.expiresAt <= new Date())
+    ) {
+      res
+        .status(400)
+        .json({ message: "Only active pending bookings can be paid" });
+      return;
+    }
+
+    const storeId = process.env.SSLCOMMERZ_STORE_ID ?? "";
+    const storePass = process.env.SSLCOMMERZ_STORE_PASS ?? "";
+    if (!storeId || !storePass) {
+      res.status(503).json({ message: "SSLCommerz is not configured" });
+      return;
+    }
+
+    const turf = await Turf.findById(booking.turfId).select("name");
+    const serverUrl = (
+      process.env.SERVER_URL ?? `http://localhost:${process.env.PORT ?? 5000}`
+    ).replace(/\/$/, "");
+    const transactionId = `TXN-TB-${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 8)
+      .toUpperCase()}`;
+
+    const payment = await Payment.create({
+      bookingId: booking._id,
+      userId: req.user!._id,
+      transactionId,
+      amount: booking.totalAmount,
+      method: "SSLCommerz",
+      status: "PENDING",
+    });
+
+    const gatewayUrl =
+      process.env.SSLCOMMERZ_IS_LIVE === "true"
+        ? "https://securepay.sslcommerz.com/gwprocess/v4/api.php"
+        : "https://sandbox.sslcommerz.com/gwprocess/v4/api.php";
+
+    const form = new URLSearchParams({
+      store_id: storeId,
+      store_passwd: storePass,
+      total_amount: String(booking.totalAmount),
+      currency: "BDT",
+      tran_id: transactionId,
+      success_url: `${serverUrl}/api/payments/success`,
+      fail_url: `${serverUrl}/api/payments/fail`,
+      cancel_url: `${serverUrl}/api/payments/cancel`,
+      ipn_url: `${serverUrl}/api/payments/ipn`,
+      shipping_method: "NO",
+      product_name: turf?.name ?? "Turf Booking",
+      product_category: "Sports",
+      product_profile: "general",
+      cus_name: req.user!.name,
+      cus_email: req.user!.email,
+      cus_add1: "Dhaka, Bangladesh",
+      cus_city: "Dhaka",
+      cus_country: "Bangladesh",
+      cus_phone: req.user!.phone || "01700000000",
+    });
+
+    try {
+      const response = await fetch(gatewayUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: form.toString(),
+      });
+      const data = (await response.json()) as {
+        status?: string;
+        GatewayPageURL?: string;
+        failedreason?: string;
+      };
+
+      if (data.status !== "SUCCESS" || !data.GatewayPageURL) {
+        payment.status = "FAILED";
+        await payment.save();
+        res.status(502).json({
+          message: data.failedreason || "Could not initiate payment",
+        });
+        return;
+      }
+
+      res.json({
+        GatewayPageURL: data.GatewayPageURL,
+        transactionId,
+      });
+    } catch {
+      payment.status = "FAILED";
+      await payment.save();
+      res.status(502).json({ message: "Payment gateway unreachable" });
+    }
+  }
+);
